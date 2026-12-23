@@ -5,6 +5,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Auto Edit Tool - NotebookLM Companion</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%232563eb'/><text x='50' y='68' font-size='52' font-family='system-ui, sans-serif' font-weight='900' fill='white' text-anchor='middle'>AE</text></svg>" type="image/svg+xml">
     <style>
         :root {
@@ -23,6 +25,8 @@
             --btn-goiy: linear-gradient(135deg, #d97706, #f59e0b);
             --btn-loigiai: linear-gradient(135deg, #059669, #10b981);
             --btn-meta: linear-gradient(135deg, #475569, #64748b);
+            --btn-tikz: linear-gradient(135deg, #0891b2, #06b6d4);
+            --btn-tikz-img: linear-gradient(135deg, #9333ea, #c084fc);
         }
 
         * {
@@ -293,6 +297,14 @@
 
 <body>
 
+    <!-- Image Lightbox Modal -->
+    <div id="imageModal" onclick="closeImageModal()" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 99999; justify-content: center; align-items: center; backdrop-filter: blur(5px); cursor: zoom-out;">
+        <div style="position: relative; max-width: 90vw; max-height: 90vh;" onclick="event.stopPropagation()">
+            <img id="modalImg" src="" style="max-width: 90vw; max-height: 90vh; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.8); object-fit: contain; background: white;">
+            <button onclick="closeImageModal()" style="position: absolute; top: -15px; right: -15px; background: #ef4444; color: white; border: none; border-radius: 50%; width: 32px; height: 32px; font-weight: bold; cursor: pointer; font-size: 1.1rem; box-shadow: 0 4px 10px rgba(0,0,0,0.5);">✕</button>
+        </div>
+    </div>
+
     <!-- OVERLAY CẢNH BÁO MẤT MẠNG -->
     <div id="network_alert_overlay">
         <div class="network-alert-card">
@@ -360,6 +372,22 @@
         <div class="section-body">
             <textarea id="id_list_input" rows="4" placeholder="Dán danh sách ID vào đây (mỗi ID 1 dòng)..."
                 style="overflow-y: auto; resize: vertical; padding: 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 0.25rem; font-family: inherit; width: 100%; transition: all 0.2s ease;"></textarea>
+
+            <!-- Chọn khối lớp lưu History -->
+            <div style="display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem; margin-bottom: 0.5rem;">
+                <label style="font-size: 0.85rem; font-weight: bold; color: var(--text-secondary);">
+                    🎓 Khối lớp lưu History (<span id="aet_grade_badge" style="color: #38bdf8;">Lớp 8</span>):
+                </label>
+                <div id="aet_grade_bar" style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                    <button type="button" class="aet-grade-btn" data-grade="6" onclick="selectAetGrade(6)" style="padding: 0.3rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.3); color: var(--text-primary); font-weight: 700; font-size: 0.8rem; cursor: pointer;">Lớp 6</button>
+                    <button type="button" class="aet-grade-btn" data-grade="7" onclick="selectAetGrade(7)" style="padding: 0.3rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.3); color: var(--text-primary); font-weight: 700; font-size: 0.8rem; cursor: pointer;">Lớp 7</button>
+                    <button type="button" class="aet-grade-btn" data-grade="8" onclick="selectAetGrade(8)" style="padding: 0.3rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.3); color: var(--text-primary); font-weight: 700; font-size: 0.8rem; cursor: pointer;">Lớp 8</button>
+                    <button type="button" class="aet-grade-btn" data-grade="9" onclick="selectAetGrade(9)" style="padding: 0.3rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.3); color: var(--text-primary); font-weight: 700; font-size: 0.8rem; cursor: pointer;">Lớp 9</button>
+                    <button type="button" class="aet-grade-btn" data-grade="10" onclick="selectAetGrade(10)" style="padding: 0.3rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.3); color: var(--text-primary); font-weight: 700; font-size: 0.8rem; cursor: pointer;">Lớp 10</button>
+                    <button type="button" class="aet-grade-btn" data-grade="11" onclick="selectAetGrade(11)" style="padding: 0.3rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.3); color: var(--text-primary); font-weight: 700; font-size: 0.8rem; cursor: pointer;">Lớp 11</button>
+                    <button type="button" class="aet-grade-btn" data-grade="12" onclick="selectAetGrade(12)" style="padding: 0.3rem 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.3); color: var(--text-primary); font-weight: 700; font-size: 0.8rem; cursor: pointer;">Lớp 12</button>
+                </div>
+            </div>
 
             <!-- Ô nhập tên file history tùy chỉnh -->
             <div
@@ -579,7 +607,7 @@
             </div>
         </div>
         <div class="section-body">
-            <textarea id="notebook_input" oninput="parseNotebookOutput()" rows="1"
+            <textarea id="notebook_input" oninput="parseNotebookOutput(false)" rows="1"
                 style="overflow-y: auto; resize: none; padding: 0.75rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 0.25rem; font-family: inherit; width: 100%; transition: all 0.2s ease;"></textarea>
 
             <div id="parsed_wrapper" style="display: none; flex-direction: column; gap: 1rem; margin-top: 1rem;">
@@ -589,6 +617,9 @@
                 <!-- Action Buttons -->
                 <div id="action_buttons" class="action-buttons-grid"></div>
 
+                <!-- Hiển thị ảnh TikZ ngay lập tức (Mục 5) -->
+                <div id="tikz_preview_box" style="display: none; flex-direction: column; gap: 0.6rem;"></div>
+
                 <!-- Hiển thị text -->
                 <div id="parsed_fields" class="parsed-fields-details" style="display: none;"></div>
             </div>
@@ -596,8 +627,28 @@
     </div>
 
     <script>
-        // Khôi phục Prompt mặc định NBLM từ localStorage khi tải trang
+        const AET_GRADE_KEY = 'aet_selected_grade_v1';
+        let currentAetGrade = parseInt(localStorage.getItem(AET_GRADE_KEY) || '8', 10);
+        if (isNaN(currentAetGrade) || currentAetGrade < 6 || currentAetGrade > 12) currentAetGrade = 8;
+
+        function selectAetGrade(grade) {
+            const g = parseInt(grade, 10);
+            if (isNaN(g) || g < 6 || g > 12) return;
+            currentAetGrade = g;
+            try { localStorage.setItem(AET_GRADE_KEY, String(g)); } catch (_) {}
+            const badge = document.getElementById('aet_grade_badge');
+            if (badge) badge.textContent = `Lớp ${g}`;
+            document.querySelectorAll('#aet_grade_bar .aet-grade-btn').forEach(btn => {
+                const active = parseInt(btn.getAttribute('data-grade'), 10) === g;
+                btn.style.background = active ? '#2563eb' : 'rgba(0,0,0,0.3)';
+                btn.style.borderColor = active ? '#60a5fa' : 'var(--border-color)';
+                btn.style.color = active ? '#ffffff' : 'var(--text-primary)';
+            });
+        }
+
+        // Khôi phục Prompt mặc định NBLM & Khối lớp từ localStorage khi tải trang
         document.addEventListener('DOMContentLoaded', function () {
+            selectAetGrade(currentAetGrade);
             const savedPrompt = localStorage.getItem('nblm_default_prompt');
             if (savedPrompt !== null) {
                 const inp = document.getElementById('nblm_default_prompt_input');
@@ -1151,7 +1202,8 @@
                         total_ids: totalIds,
                         custom_filename: customFilename,
                         is_reedit: isReEdit,
-                        backup_folder: backupFolder
+                        backup_folder: backupFolder,
+                        grade: `Lớp ${currentAetGrade}`
                     })
                 });
                 const startData = await startRes.json();
@@ -1235,6 +1287,9 @@
                                 typeCode = window.currentParsedData.typeCode || 'N/A';
 
                                 // Buoc 3: Goi /paste_lms
+                                if (window.currentTikzRenderPromise) {
+                                    await window.currentTikzRenderPromise;
+                                }
                                 const pasteRes = await fetch('http://localhost:5050/paste_lms', {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
@@ -1371,7 +1426,10 @@
                                 parseNotebookOutput();
                                 if (window.currentParsedData) {
                                     typeCode = window.currentParsedData.typeCode || 'N/A';
-                                    const pasteRes = await fetch('http://localhost:5050/paste_lms', {
+                                    if (window.currentTikzRenderPromise) {
+                                    await window.currentTikzRenderPromise;
+                                }
+                                const pasteRes = await fetch('http://localhost:5050/paste_lms', {
                                         method: 'POST',
                                         headers: { 'Content-Type': 'application/json' },
                                         body: JSON.stringify({ parsed_data: window.currentParsedData })
@@ -1542,7 +1600,10 @@
 
                             if (window.currentParsedData) {
                                 try {
-                                    const pasteRes = await fetch('http://localhost:5050/paste_lms', {
+                                    if (window.currentTikzRenderPromise) {
+                                    await window.currentTikzRenderPromise;
+                                }
+                                const pasteRes = await fetch('http://localhost:5050/paste_lms', {
                                         method: 'POST',
                                         headers: { 'Content-Type': 'application/json' },
                                         body: JSON.stringify({ parsed_data: window.currentParsedData })
@@ -1606,6 +1667,9 @@
 
                         if (window.currentParsedData) {
                             try {
+                                if (window.currentTikzRenderPromise) {
+                                    await window.currentTikzRenderPromise;
+                                }
                                 const pasteRes = await fetch('http://localhost:5050/paste_lms', {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
@@ -1691,7 +1755,546 @@
             el.style.display = el.style.display === 'none' ? 'flex' : 'none';
         }
 
+        function openImageModal(url) {
+            if (!url) return;
+            const modal = document.getElementById('imageModal');
+            const modalImg = document.getElementById('modalImg');
+            if (modal && modalImg) {
+                modalImg.src = url;
+                modal.style.display = 'flex';
+            }
+        }
+
+        function closeImageModal() {
+            const modal = document.getElementById('imageModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') closeImageModal();
+        });
+
+        function escapeHtmlText(str) {
+            if (!str) return '';
+            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        window._tikzImageCache = new Map();
+        window._tikzPendingPromises = new Map();
+        window.currentTikzRenderPromise = null;
+        window._parseGeneration = 0;
+
+        async function copyImageDataUrlToClipboard(dataUrl, btnOrEl, event) {
+            if (event) event.stopPropagation();
+            if (!dataUrl) {
+                alert('Chưa có hình ảnh TikZ để copy!');
+                return;
+            }
+            if (btnOrEl) {
+                btnOrEl.style.opacity = '0.4';
+                btnOrEl.style.transform = 'scale(0.95)';
+                setTimeout(() => {
+                    btnOrEl.style.opacity = '1';
+                    btnOrEl.style.transform = 'none';
+                }, 220);
+            }
+            try {
+                const res = await fetch(dataUrl);
+                const blob = await res.blob();
+                let pngBlob = blob;
+                if (blob.type !== 'image/png') {
+                    pngBlob = await new Promise((resolve, reject) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const c = document.createElement('canvas');
+                            c.width = img.naturalWidth || img.width;
+                            c.height = img.naturalHeight || img.height;
+                            c.getContext('2d').drawImage(img, 0, 0);
+                            c.toBlob(b => b ? resolve(b) : reject(new Error('Lỗi chuyển PNG')), 'image/png');
+                        };
+                        img.onerror = () => reject(new Error('Không đọc được ảnh'));
+                        img.src = dataUrl;
+                    });
+                }
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+            } catch (err) {
+                console.error('Lỗi copy ảnh TikZ:', err);
+                alert('Lỗi copy ảnh vào Clipboard: ' + (err.message || err));
+            }
+        }
+
+        function extractRawLatexSection5(rawText) {
+            if (!rawText) return '';
+            const startRe = /(?<!#)###(?!#)\s*(?:mục|câu|phần)?\s*5(?:\b|\.)/i;
+            const startIdx = rawText.search(startRe);
+            if (startIdx === -1) return '';
+
+            let sub = rawText.substring(startIdx);
+            const headerMatch = sub.match(/^(?<!#)###(?!#)\s*(?:mục|câu|phần)?\s*5[^\n]*/i);
+            if (headerMatch) {
+                const afterHeader = sub.substring(headerMatch[0].length);
+                const firstLineEnd = afterHeader.indexOf('\n');
+                const sameLineRest = firstLineEnd === -1 ? afterHeader.trim() : afterHeader.substring(0, firstLineEnd).trim();
+                if (/^(?:```|\\documentclass\b|\\begin\{|\\usepackage\b|\\usetikzlibrary\b)/.test(sameLineRest)) {
+                    sub = afterHeader.trimStart();
+                } else if (firstLineEnd !== -1) {
+                    sub = afterHeader.substring(firstLineEnd + 1);
+                } else {
+                    return '';
+                }
+            }
+
+            const nextSecIdx = sub.search(/(?<!#)###(?!#)\s*(?:mục|câu|phần)?\s*[6-9]\b/i);
+            if (nextSecIdx !== -1) {
+                sub = sub.substring(0, nextSecIdx);
+            }
+
+            const codeBlocks = [];
+            const blockRe = /```(?:latex|tex|tikz)?\s*\n?([\s\S]*?)```/gi;
+            let bm;
+            while ((bm = blockRe.exec(sub)) !== null) {
+                const code = bm[1].replace(/\r/g, '').trim();
+                if (code) codeBlocks.push(code);
+            }
+            if (codeBlocks.length > 0) {
+                return codeBlocks.join('\n\n');
+            }
+
+            let raw = sub.replace(/\r/g, '');
+            const hrIdx = raw.search(/\n\s*---+\s*(?:\n|$)/);
+            if (hrIdx !== -1) raw = raw.substring(0, hrIdx);
+
+            const endDocMatch = raw.match(/[\s\S]*?\\end\{document\}/);
+            if (endDocMatch) {
+                raw = endDocMatch[0];
+            } else {
+                const endTikzMatches = [...raw.matchAll(/\\end\{tikzpicture\}/g)];
+                if (endTikzMatches.length > 0) {
+                    const lastMatch = endTikzMatches[endTikzMatches.length - 1];
+                    raw = raw.substring(0, lastMatch.index + lastMatch[0].length);
+                }
+            }
+            return raw.trim();
+        }
+
+        function prepareTikzDocumentClient(rawCode) {
+            let code = (rawCode || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+            const fenceMatch = code.match(/^```(?:latex|tex|tikz)?\s*\n([\s\S]*?)\n?```\s*$/i);
+            if (fenceMatch) code = fenceMatch[1].trim();
+            if (!code) throw new Error('Mã LaTeX/TikZ trống.');
+
+            if (/\\documentclass\b/.test(code)) {
+                const isXe = /\\usepackage(?:\[[^\]]*\])?\{fontspec\}|\\(?:setmainfont|setsansfont|setmonofont)\b|\\usepackage(?:\[[^\]]*\])?\{xeCJK\}/.test(code);
+                const compiler = isXe ? 'xelatex' : 'pdflatex';
+                const isStandalone = /\\documentclass(?:\[[^\]]*\])?\{standalone\}/.test(code);
+                if (!isStandalone && !code.includes('\\pagestyle') && code.includes('\\begin{document}')) {
+                    code = code.replace('\\begin{document}', '\\pagestyle{empty}\n\\begin{document}');
+                }
+                if (/\\usepackage(?:\[[^\]]*\])?\{babel\}/.test(code) && code.includes('tikz') && !code.includes('usetikzlibrary{babel}') && code.includes('\\begin{document}')) {
+                    code = code.replace('\\begin{document}', '\\usetikzlibrary{babel}\n\\begin{document}');
+                }
+                return { fullTex: code, compiler };
+            }
+
+            let userPreamble = [];
+            let body = code;
+            const docMatch = code.match(/([\s\S]*?)\\begin\{document\}([\s\S]*?)\\end\{document\}/);
+            if (docMatch) {
+                userPreamble = docMatch[1].split('\n').map(l => l.trim()).filter(Boolean);
+                body = docMatch[2].trim();
+            } else {
+                const lines = code.split('\n');
+                let bodyStart = 0;
+                const preRe = /^\s*(?:\\usepackage|\\usetikzlibrary|\\pgfplotsset|\\tikzset|\\definecolor|\\tkzSetUp|\\pgfdeclarelayer|\\pgfsetlayers|%|$)/;
+                for (let i = 0; i < lines.length; i++) {
+                    if (preRe.test(lines[i])) {
+                        if (lines[i].trim() && !lines[i].trim().startsWith('%')) {
+                            userPreamble.push(lines[i].trim());
+                        }
+                        bodyStart = i + 1;
+                    } else {
+                        break;
+                    }
+                }
+                if (userPreamble.length > 0 && bodyStart < lines.length) {
+                    body = lines.slice(bodyStart).join('\n').trim();
+                }
+            }
+
+            const basePkgs = new Set(['inputenc', 'fontenc', 'tikz', 'pgfplots', 'tkz-tab', 'tkz-euclide', 'amsmath', 'amssymb', 'amsfonts', 'xcolor']);
+            const filteredPre = [];
+            let hasBabel = false;
+            for (let ln of userPreamble) {
+                const pm = ln.match(/^\\usepackage(?:\[[^\]]*\])?\{([^}]+)\}/);
+                if (pm) {
+                    const pkgs = pm[1].split(',').map(s => s.trim()).filter(Boolean);
+                    if (pkgs.includes('babel')) hasBabel = true;
+                    const rem = pkgs.filter(p => !basePkgs.has(p));
+                    if (rem.length === 0) continue;
+                    if (rem.length !== pkgs.length) {
+                        const om = ln.match(/^\\usepackage(\[[^\]]*\])?/);
+                        const opt = om && om[1] ? om[1] : '';
+                        ln = `\\usepackage${opt}{${rem.join(',')}}`;
+                    }
+                }
+                filteredPre.push(ln);
+            }
+            if (hasBabel) filteredPre.push('\\usetikzlibrary{babel}');
+
+            const bodyNoComments = body.replace(/(?<!\\)%.*/g, '');
+            const outsideTikz = bodyNoComments.replace(/\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/g, '').trim();
+            const hasTikz = /\\begin\{tikzpicture\}/.test(body);
+            const docOpts = (hasTikz && !outsideTikz) ? 'tikz,border=6pt' : 'border=6pt';
+            const extraPre = filteredPre.length > 0 ? (filteredPre.join('\n') + '\n') : '';
+
+            const fullTex =
+                `\\documentclass[${docOpts}]{standalone}\n` +
+                `\\usepackage[utf8]{inputenc}\n` +
+                `\\usepackage[T5]{fontenc}\n` +
+                `\\usepackage{amsmath,amssymb,amsfonts}\n` +
+                `\\usepackage{tikz,pgfplots,tkz-tab,tkz-euclide}\n` +
+                `\\pgfplotsset{compat=1.18}\n` +
+                `\\usetikzlibrary{arrows,arrows.meta,calc,angles,quotes,intersections,patterns,patterns.meta,positioning,decorations.markings,decorations.pathreplacing,shapes,shapes.geometric,3d}\n` +
+                extraPre +
+                `\\begin{document}\n${body}\n\\end{document}\n`;
+            return { fullTex, compiler: 'pdflatex' };
+        }
+
+        function trimCanvasWhitespace(canvas, padding = 10) {
+            const w = canvas.width, h = canvas.height;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            const data = ctx.getImageData(0, 0, w, h).data;
+            let minX = w, minY = h, maxX = -1, maxY = -1;
+            for (let y = 0; y < h; y++) {
+                const rowOff = y * w * 4;
+                for (let x = 0; x < w; x++) {
+                    const idx = rowOff + x * 4;
+                    if (data[idx] < 250 || data[idx + 1] < 250 || data[idx + 2] < 250) {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+            if (maxX < minX || maxY < minY) return null;
+            const cw = maxX - minX + 1;
+            const ch = maxY - minY + 1;
+            const out = document.createElement('canvas');
+            out.width = cw + padding * 2;
+            out.height = ch + padding * 2;
+            const octx = out.getContext('2d');
+            octx.fillStyle = '#ffffff';
+            octx.fillRect(0, 0, out.width, out.height);
+            octx.drawImage(canvas, minX, minY, cw, ch, padding, padding, cw, ch);
+            return out;
+        }
+
+        async function pdfArrayBufferToPngDataUrl(arrayBuffer, dpi = 220, padding = 10) {
+            if (typeof pdfjsLib === 'undefined') {
+                throw new Error('Không tải được pdf.js để chuyển PDF sang ảnh (hãy bật main_server.py hoặc kiểm tra mạng).');
+            }
+            const pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
+            const croppedPages = [];
+            const scale = dpi / 72;
+            for (let p = 1; p <= pdfDoc.numPages; p++) {
+                const page = await pdfDoc.getPage(p);
+                const viewport = page.getViewport({ scale });
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.ceil(viewport.width);
+                canvas.height = Math.ceil(viewport.height);
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                await page.render({ canvasContext: ctx, viewport }).promise;
+                const trimmed = trimCanvasWhitespace(canvas, 0);
+                if (trimmed) croppedPages.push(trimmed);
+            }
+            if (croppedPages.length === 0) return null;
+
+            let finalCanvas;
+            if (croppedPages.length === 1) {
+                const fg = croppedPages[0];
+                finalCanvas = document.createElement('canvas');
+                finalCanvas.width = fg.width + padding * 2;
+                finalCanvas.height = fg.height + padding * 2;
+                const fctx = finalCanvas.getContext('2d');
+                fctx.fillStyle = '#ffffff';
+                fctx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
+                fctx.drawImage(fg, padding, padding);
+            } else {
+                const gap = 14;
+                const maxW = Math.max(...croppedPages.map(c => c.width));
+                const totalH = croppedPages.reduce((s, c) => s + c.height, 0) + gap * (croppedPages.length - 1);
+                finalCanvas = document.createElement('canvas');
+                finalCanvas.width = maxW + padding * 2;
+                finalCanvas.height = totalH + padding * 2;
+                const fctx = finalCanvas.getContext('2d');
+                fctx.fillStyle = '#ffffff';
+                fctx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
+                let y = padding;
+                for (const c of croppedPages) {
+                    const x = padding + Math.floor((maxW - c.width) / 2);
+                    fctx.drawImage(c, x, y);
+                    y += c.height + gap;
+                }
+            }
+            return {
+                image: finalCanvas.toDataURL('image/png'),
+                width: finalCanvas.width,
+                height: finalCanvas.height
+            };
+        }
+
+        function extractLatexErrorClient(logText) {
+            if (!logText) return 'Lỗi biên dịch LaTeX.';
+            const lines = logText.split(/\r?\n/);
+            const errs = [];
+            for (let i = 0; i < lines.length; i++) {
+                if (lines[i].startsWith('! ')) {
+                    errs.push(lines[i]);
+                    for (let j = i + 1; j < Math.min(i + 4, lines.length); j++) {
+                        if (lines[j].trim()) errs.push(lines[j]);
+                    }
+                    if (errs.length >= 6) break;
+                }
+            }
+            return errs.length > 0 ? errs.join('\n') : lines.slice(-8).join('\n').trim();
+        }
+
+        async function renderTikzToPng(rawCode, forceRefresh = false) {
+            const cleanCode = (rawCode || '').trim();
+            if (!cleanCode) throw new Error('Mã LaTeX/TikZ trống.');
+
+            if (!forceRefresh && window._tikzImageCache.has(cleanCode)) {
+                return window._tikzImageCache.get(cleanCode);
+            }
+            if (!forceRefresh && window._tikzPendingPromises.has(cleanCode)) {
+                return await window._tikzPendingPromises.get(cleanCode);
+            }
+
+            const task = (async () => {
+                // 1. Ưu tiên gọi server cục bộ main_server.py (/render_tikz)
+                let serverAvailable = true;
+                try {
+                    const res = await fetch('http://localhost:5050/render_tikz', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ latex: cleanCode, dpi: 220 })
+                    });
+                    if (!res.ok) {
+                        serverAvailable = false;
+                    } else {
+                        const data = await res.json();
+                        if (data && data.status === 'success' && data.image) {
+                            window._tikzImageCache.set(cleanCode, data);
+                            return data;
+                        }
+                        if (data && data.status === 'error') {
+                            throw new Error(data.message || 'Lỗi biên dịch LaTeX/TikZ');
+                        }
+                        serverAvailable = false;
+                    }
+                } catch (err) {
+                    if (err && (err.name === 'TypeError' || err.name === 'SyntaxError')) {
+                        serverAvailable = false; // Server localhost:5050 chưa chạy hoặc bản cũ -> fallback trình duyệt
+                    } else {
+                        throw err;
+                    }
+                }
+
+                if (!serverAvailable) {
+                    const { fullTex, compiler } = prepareTikzDocumentClient(cleanCode);
+                    let lastErr = '';
+
+                    // 2a. Fallback trực tiếp trên trình duyệt: ytotech + pdf.js
+                    try {
+                        const r1 = await fetch('https://latex.ytotech.com/builds/sync', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ compiler, resources: [{ main: true, content: fullTex }] })
+                        });
+                        if (r1.ok) {
+                            const buf = await r1.arrayBuffer();
+                            const head = new TextDecoder().decode(new Uint8Array(buf.slice(0, 5)));
+                            if (head === '%PDF-') {
+                                const rendered = await pdfArrayBufferToPngDataUrl(buf, 220, 10);
+                                if (rendered && rendered.image) {
+                                    const out = { status: 'success', ...rendered, engine: 'ytotech-browser' };
+                                    window._tikzImageCache.set(cleanCode, out);
+                                    return out;
+                                }
+                                lastErr = 'PDF từ ytotech bị trắng (có thể lỗi cú pháp LaTeX).';
+                            }
+                        } else {
+                            lastErr = `ytotech HTTP ${r1.status}`;
+                        }
+                    } catch (e1) {
+                        lastErr = e1.message || String(e1);
+                    }
+
+                    // 2b. Fallback texlive.net + pdf.js
+                    const fd = new FormData();
+                    fd.append('filecontents[]', new Blob([fullTex], { type: 'text/plain' }), 'document.tex');
+                    fd.append('filename[]', 'document.tex');
+                    fd.append('engine', compiler);
+                    fd.append('return', 'pdf');
+                    const r2 = await fetch('https://texlive.net/cgi-bin/latexcgi', { method: 'POST', body: fd });
+                    const ct = (r2.headers.get('content-type') || '').toLowerCase();
+                    if (r2.ok && ct.includes('pdf')) {
+                        const buf = await r2.arrayBuffer();
+                        const rendered = await pdfArrayBufferToPngDataUrl(buf, 220, 10);
+                        if (rendered && rendered.image) {
+                            const out = { status: 'success', ...rendered, engine: 'texlive-browser' };
+                            window._tikzImageCache.set(cleanCode, out);
+                            return out;
+                        }
+                        throw new Error('PDF trả về bị rỗng.');
+                    } else {
+                        const logText = await r2.text();
+                        throw new Error(extractLatexErrorClient(logText) || lastErr || 'Lỗi biên dịch TikZ.');
+                    }
+                }
+                throw new Error('Không thể biên dịch TikZ.');
+            })();
+
+            window._tikzPendingPromises.set(cleanCode, task);
+            try {
+                return await task;
+            } finally {
+                window._tikzPendingPromises.delete(cleanCode);
+            }
+        }
+
+        function renderTikzPreviewBoxUI(state, payload = {}) {
+            const box = document.getElementById('tikz_preview_box');
+            if (!box) return;
+            if (state === 'hidden') {
+                box.style.display = 'none';
+                box.innerHTML = '';
+                return;
+            }
+            box.style.display = 'flex';
+            const headerBtns = `
+                <div style="display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center;">
+                    <button type="button" class="btn-colored-copy" onclick="reRenderCurrentTikz(this)" style="background: linear-gradient(135deg, #475569, #64748b); font-size: 0.78rem; padding: 0.28rem 0.65rem;" title="Biên dịch lại ảnh từ mã LaTeX hiện tại">🔄 Tạo lại</button>
+                    ${state === 'ready' ? `
+                        <button type="button" class="btn-colored-copy" onclick="openImageModal(window.currentParsedData && window.currentParsedData.tikz_image)" style="background: linear-gradient(135deg, #3b82f6, #2563eb); font-size: 0.78rem; padding: 0.28rem 0.65rem;" title="Phóng to hình ảnh">🔍 Phóng to</button>
+                        <button type="button" class="btn-colored-copy" onclick="copyCurrentTikzImage(this)" style="background: var(--btn-tikz-img); font-size: 0.78rem; padding: 0.28rem 0.7rem;" title="Copy hình ảnh vào Clipboard">📋 Copy Ảnh</button>
+                    ` : ''}
+                </div>
+            `;
+
+            let bodyHtml = '';
+            let badgeHtml = '';
+            if (state === 'loading') {
+                badgeHtml = `<span style="color: #fbbf24; font-size: 0.8rem; font-weight: bold;">⏳ Đang chuyển đổi sang ảnh...</span>`;
+                bodyHtml = `<div style="padding: 1.5rem; text-align: center; color: var(--text-secondary); font-size: 0.9rem;">Đang biên dịch mã LaTeX / TikZ thành hình ảnh PNG...</div>`;
+            } else if (state === 'ready') {
+                const dimText = (payload.width && payload.height) ? ` (${payload.width}×${payload.height})` : '';
+                badgeHtml = `<span style="color: #34d399; font-size: 0.8rem; font-weight: bold;">✅ Đã chuyển đổi${dimText}</span>`;
+                bodyHtml = `
+                    <div style="display: flex; flex-direction: column; align-items: center; gap: 0.4rem; background: rgba(255,255,255,0.96); padding: 0.75rem; border-radius: 0.45rem; border: 1px solid rgba(255,255,255,0.2);">
+                        <img id="tikz_preview_img" src="${payload.image}" onclick="copyImageDataUrlToClipboard(window.currentParsedData && window.currentParsedData.tikz_image, this, event)" style="max-width: 100%; max-height: 420px; object-fit: contain; cursor: pointer; border-radius: 4px; transition: transform 0.2s;" title="Bấm trực tiếp vào ảnh để copy ảnh" alt="Hình ảnh TikZ">
+                    </div>
+                    <div style="text-align: center; font-size: 0.75rem; color: var(--text-secondary); font-style: italic;">Bấm trực tiếp vào ảnh hoặc nút "Copy Ảnh" để sao chép hình ảnh PNG</div>
+                `;
+            } else if (state === 'error') {
+                badgeHtml = `<span style="color: #f87171; font-size: 0.8rem; font-weight: bold;">❌ Lỗi chuyển đổi TikZ</span>`;
+                bodyHtml = `<pre style="white-space: pre-wrap; word-break: break-word; color: #fca5a5; background: rgba(127, 29, 29, 0.25); border: 1px solid rgba(239,68,68,0.4); padding: 0.75rem; border-radius: 0.4rem; font-size: 0.8rem; max-height: 180px; overflow-y: auto;">${escapeHtmlText(payload.error || 'Không thể biên dịch mã TikZ.')}</pre>`;
+            }
+
+            box.innerHTML = `
+                <div style="background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(6, 182, 212, 0.45); border-radius: 0.5rem; padding: 0.85rem 1rem; display: flex; flex-direction: column; gap: 0.65rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+                        <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                            <span style="font-weight: bold; color: #22d3ee; font-size: 0.98rem;">📐 Hình ảnh TikZ (Mục 5)</span>
+                            ${badgeHtml}
+                        </div>
+                        ${headerBtns}
+                    </div>
+                    ${bodyHtml}
+                </div>
+            `;
+        }
+
+        function startRenderTikzForCurrent(tikzLatex, immediate, genId, forceRefresh = false) {
+            if (!tikzLatex || !tikzLatex.trim()) {
+                renderTikzPreviewBoxUI('hidden');
+                window.currentTikzRenderPromise = null;
+                return null;
+            }
+            const cleanCode = tikzLatex.trim();
+            if (!forceRefresh && window._tikzImageCache.has(cleanCode)) {
+                const cached = window._tikzImageCache.get(cleanCode);
+                if (window.currentParsedData) window.currentParsedData.tikz_image = cached.image;
+                renderTikzPreviewBoxUI('ready', cached);
+                window.currentTikzRenderPromise = Promise.resolve(cached);
+                return window.currentTikzRenderPromise;
+            }
+
+            renderTikzPreviewBoxUI('loading');
+            const p = (async () => {
+                if (!immediate) {
+                    await new Promise(r => setTimeout(r, 280));
+                    if (genId !== window._parseGeneration) return null;
+                }
+                try {
+                    const res = await renderTikzToPng(cleanCode, forceRefresh);
+                    if (genId !== window._parseGeneration) return null;
+                    if (window.currentParsedData) {
+                        window.currentParsedData.tikz_image = res.image || '';
+                    }
+                    renderTikzPreviewBoxUI('ready', res);
+                    return res;
+                } catch (err) {
+                    if (genId !== window._parseGeneration) return null;
+                    if (window.currentParsedData) {
+                        window.currentParsedData.tikz_image = '';
+                    }
+                    renderTikzPreviewBoxUI('error', { error: err.message || String(err) });
+                    return null;
+                }
+            })();
+            window.currentTikzRenderPromise = p;
+            return p;
+        }
+
+        function onTikzCodeInput(textareaEl) {
+            if (!textareaEl) return;
+            autoResize(textareaEl);
+            if (window.currentParsedData) {
+                window.currentParsedData.tikz_latex = textareaEl.value;
+                window.currentParsedData.tikz_image = '';
+            }
+            window._parseGeneration++;
+            startRenderTikzForCurrent(textareaEl.value, false, window._parseGeneration, false);
+        }
+
+        function reRenderCurrentTikz(btn) {
+            const ta = document.getElementById('txt_tikz');
+            const code = ta ? ta.value : (window.currentParsedData ? window.currentParsedData.tikz_latex : '');
+            if (!code || !code.trim()) return;
+            if (window.currentParsedData) {
+                window.currentParsedData.tikz_latex = code;
+                window.currentParsedData.tikz_image = '';
+            }
+            window._parseGeneration++;
+            startRenderTikzForCurrent(code, true, window._parseGeneration, true);
+        }
+
+        async function copyCurrentTikzImage(btn) {
+            if (window.currentTikzRenderPromise) {
+                await window.currentTikzRenderPromise;
+            }
+            const imgUrl = window.currentParsedData ? window.currentParsedData.tikz_image : '';
+            await copyImageDataUrlToClipboard(imgUrl, btn);
+        }
+
         function clearNotebook() {
+            window._parseGeneration++;
+            window.currentTikzRenderPromise = null;
+            renderTikzPreviewBoxUI('hidden');
             const textarea = document.getElementById('notebook_input');
             textarea.value = '';
             textarea.rows = 1;
@@ -1750,10 +2353,26 @@
             });
         }
 
-        function copyAllToJSON(btn) {
+        async function copyAllToJSON(btn) {
             if (!window.currentParsedData) {
                 alert("Chưa có dữ liệu để copy!");
                 return;
+            }
+
+            const origHtml = btn ? btn.innerHTML : '';
+            if (window.currentTikzRenderPromise) {
+                try {
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.innerHTML = '⏳ ĐANG TẠO ẢNH...';
+                    }
+                    await window.currentTikzRenderPromise;
+                } finally {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = origHtml;
+                    }
+                }
             }
 
             navigator.clipboard.writeText(JSON.stringify(window.currentParsedData)).then(() => {
@@ -1761,6 +2380,7 @@
                 btn.style.transform = 'scale(0.95)';
                 setTimeout(() => {
                     btn.style.transform = 'none';
+                    btn.style.opacity = '1';
                 }, 200);
             }).catch(e => {
                 console.error("Lỗi copy:", e);
@@ -1895,7 +2515,10 @@
             return processedLines.filter(line => line.trim() !== '').join('\n');
         }
 
-        function parseNotebookOutput() {
+        function parseNotebookOutput(immediate = true) {
+            window._parseGeneration++;
+            const myGen = window._parseGeneration;
+            window.currentTikzRenderPromise = null;
             window.currentParsedData = null; // Reset
             const textarea = document.getElementById('notebook_input');
             const rawText = removeDocCitations(textarea.value);
@@ -1906,6 +2529,7 @@
 
             if (!rawText.trim()) {
                 wrapper.style.display = 'none';
+                renderTikzPreviewBoxUI('hidden');
                 document.getElementById('toggleInputBtn').style.display = 'none';
                 textarea.rows = 1;
                 return;
@@ -2397,7 +3021,8 @@
 
             const questionText = extractSectionContent(rawText, /(?<!#)###(?!#)\s*(?:mục|câu)?\s*1\b/i, /(?<!#)###(?!#)\s*(?:mục|câu)?\s*2\b/i);
             const hintText = extractSectionContent(rawText, /(?<!#)###(?!#)\s*(?:mục|câu)?\s*2\b/i, /(?<!#)###(?!#)\s*(?:mục|câu)?\s*3\b/i);
-            const solText = extractSectionContent(rawText, /(?<!#)###(?!#)\s*(?:mục|câu)?\s*3\b/i, /(?<!#)###(?!#)\s*(?:mục|câu)?\s*4\b|\*\s*\*\*Độ khó/i);
+            const solText = extractSectionContent(rawText, /(?<!#)###(?!#)\s*(?:mục|câu)?\s*3\b/i, /(?<!#)###(?!#)\s*(?:mục|câu)?\s*[45](?:\b|\.)|\*\s*\*\*Độ khó/i);
+            const tikzLatex = extractRawLatexSection5(document.getElementById('notebook_input').value);
             const diffMatch = rawText.match(/\*\s*\*\*Độ khó:\*\*\s*(.*)/i);
 
             let options = [];
@@ -2725,7 +3350,9 @@
                 goiy: formattedHint,
                 loigiai: formattedSol,
                 options: options,
-                correct_answer: parsedAnswerData
+                correct_answer: parsedAnswerData,
+                tikz_latex: tikzLatex,
+                tikz_image: ''
             };
 
             let textHtml = '';
@@ -2750,7 +3377,7 @@
                             </div>
                         </div>
                         <div id="${containerId}" style="display: none; margin-top: 0.75rem;">
-                            <textarea id="${textId}" style="height: auto; overflow: hidden; resize: none; background: rgba(0,0,0,0.4);" spellcheck="false" oninput="autoResize(this)">${value}</textarea>
+                            <textarea id="${textId}" style="height: auto; overflow: hidden; resize: none; background: rgba(0,0,0,0.4);" spellcheck="false" oninput="${idSuffix === 'tikz' ? 'onTikzCodeInput(this)' : 'autoResize(this)'}">${escapeHtmlText(value)}</textarea>
                         </div>
                     </div>
                 `;
@@ -2775,6 +3402,12 @@
 
             if (formattedHint) addField('Gợi ý', formattedHint, '--btn-goiy', 'GỢI Ý', 'goiy');
             if (formattedSol) addField('Lời giải chi tiết', formattedSol, '--btn-loigiai', 'LỜI GIẢI', 'loigiai');
+            if (tikzLatex) {
+                addField('Mã LaTeX / TikZ (Mục 5)', tikzLatex, '--btn-tikz', 'MÃ TIKZ', 'tikz');
+                btnHtml += `
+                    <button class="btn-colored-copy" onclick="copyCurrentTikzImage(this)" style="background: var(--btn-tikz-img);" title="Copy hình ảnh TikZ đã chuyển đổi">COPY ẢNH</button>
+                `;
+            }
 
             // Chèn Đề bài đầy đủ lên TOP LIST của phần Xem chi tiết
             const fullPromptVal = formatFullPrompt({ typeCode, debai: deBai, options });
@@ -2840,6 +3473,12 @@
                 btnBox.innerHTML = btnHtml;
                 fieldsContainer.innerHTML = textHtml;
                 fieldsContainer.style.display = 'none';
+            }
+
+            if (tikzLatex) {
+                startRenderTikzForCurrent(tikzLatex, immediate, myGen, false);
+            } else {
+                renderTikzPreviewBoxUI('hidden');
             }
 
             wrapper.style.display = 'flex';
@@ -3023,7 +3662,8 @@
                         total_ids: totalIds,
                         custom_filename: customFilename,
                         is_reedit: isReEdit,
-                        backup_folder: backupFolder
+                        backup_folder: backupFolder,
+                        grade: `Lớp ${currentAetGrade}`
                     })
                 });
                 const startData = await startRes.json();
@@ -3237,6 +3877,9 @@
                             if (window.currentParsedData) {
                                 typeCode = window.currentParsedData.typeCode || 'N/A';
 
+                                if (window.currentTikzRenderPromise) {
+                                    await window.currentTikzRenderPromise;
+                                }
                                 const fillRes = await fetch('http://localhost:5050/fill_lms_job', {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },

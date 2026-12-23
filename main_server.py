@@ -2,6 +2,7 @@ import io
 import json
 import time
 import os
+import shutil
 import smtplib
 import socket
 import threading
@@ -11,8 +12,11 @@ from urllib.parse import urlparse, parse_qs
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import re
+import hashlib
 import win32clipboard
-from PIL import ImageGrab, Image
+import fitz
+from PIL import ImageGrab, Image, ImageChops
 import pyautogui
 import pyperclip
 import ctypes
@@ -289,9 +293,13 @@ class GUIHelper:
                 pass
         return None
 
+    GEMINI_OCR_PROMPT = "chuyển hình ảnh sau thành văn bản câu hỏi, xuất output nhanh nhất có thể"
+
     @classmethod
-    def invoke_gemini_skill(cls, skill_name="ocr-question"):
-        """Gọi skill trên Gemini: gõ @ -> đợi 0.5s -> dán tên skill -> Enter (tag) -> đợi 0.25s -> Enter (gửi)."""
+    def invoke_gemini_skill(cls, skill_name="ocr-question", prompt=None):
+        """Gọi skill trên Gemini: gõ @ -> đợi 0.5s -> dán tên skill -> Enter (tag) -> dán prompt -> Enter (gửi)."""
+        if prompt is None:
+            prompt = cls.GEMINI_OCR_PROMPT
         log(f"Gọi skill '{skill_name}' trên Gemini...", "ACTION")
         pyautogui.write('@')
         time.sleep(0.5)
@@ -299,14 +307,21 @@ class GUIHelper:
         pyautogui.hotkey('ctrl', 'v')
         time.sleep(0.3)
         pyautogui.press('enter')  # Tag skill
-        log(f"Đã tag skill '{skill_name}'. Đợi 0.25s rồi nhấn Enter để chính thức gửi đi...", "ACTION")
         if STOP_FLAG:
             raise Exception("Đã bị người dùng huỷ thủ công!")
         original_sleep(0.25)
         if STOP_FLAG:
             raise Exception("Đã bị người dùng huỷ thủ công!")
+        if prompt and prompt.strip():
+            log("Dán câu prompt bổ sung sau khi đã tag skill...", "ACTION")
+            ClipboardHelper.copy_text(prompt.strip())
+            pyautogui.hotkey('ctrl', 'v')
+            time.sleep(0.3)
+            if STOP_FLAG:
+                raise Exception("Đã bị người dùng huỷ thủ công!")
+        log(f"Đã tag skill '{skill_name}'. Nhấn Enter để chính thức gửi đi...", "ACTION")
         pyautogui.press('enter')  # Chính thức gửi đi
-        log(f"Đã gửi ảnh kèm skill '{skill_name}' lên Gemini.", "OK")
+        log(f"Đã gửi ảnh kèm skill '{skill_name}' và prompt lên Gemini.", "OK")
 
     @classmethod
     def is_gemini_idle(cls, confidence=0.8):
@@ -323,13 +338,13 @@ class GUIHelper:
             return False
 
     @classmethod
-    def paste_and_send_gemini_skill(cls, skill_name="ocr-question", image_load_wait=2.0):
-        """Dán ảnh từ Clipboard vào ô chat Gemini, chờ ảnh tải rồi tag skill và nhấn gửi."""
+    def paste_and_send_gemini_skill(cls, skill_name="ocr-question", image_load_wait=2.0, prompt=None):
+        """Dán ảnh từ Clipboard vào ô chat Gemini, chờ ảnh tải rồi tag skill, dán prompt và nhấn gửi."""
         cls.focus(cls.GEMINI_CHATBOX)
         pyautogui.hotkey('ctrl', 'v')
         log(f"Chờ {image_load_wait:.1f}s cho ảnh load hoàn tất lên ô chat...", "STATUS")
         time.sleep(image_load_wait)
-        cls.invoke_gemini_skill(skill_name)
+        cls.invoke_gemini_skill(skill_name, prompt=prompt)
         time.sleep(0.5)
 
     @classmethod
@@ -615,7 +630,23 @@ def log(msg, level="INFO"):
 # CẤU HÌNH GHI LỊCH SỬ (HISTORY)
 # ==========================================
 HISTORY_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'history')
-os.makedirs(HISTORY_DIR, exist_ok=True)
+GRADE_NUMBERS = (6, 7, 8, 9, 10, 11, 12)
+_history_lock = threading.Lock()
+
+def ensure_grade_history_dirs(base_dir=HISTORY_DIR):
+    os.makedirs(base_dir, exist_ok=True)
+    for g in GRADE_NUMBERS:
+        os.makedirs(os.path.join(base_dir, f"Lớp {g}", "Done"), exist_ok=True)
+
+def normalize_grade_folder(grade_value):
+    if grade_value is None:
+        return None
+    m = re.search(r"\b(6|7|8|9|10|11|12)\b", str(grade_value))
+    if not m:
+        return None
+    return f"Lớp {int(m.group(1))}"
+
+ensure_grade_history_dirs(HISTORY_DIR)
 
 # Biến toàn cục lưu đường dẫn file history và backup hiện tại
 current_history_file = None
@@ -638,61 +669,202 @@ def format_duration(seconds):
 
 history_finalized = False
 
-def create_history_file(total_ids, custom_filename=None, is_reedit=False):
-    """Tạo file history mới và ghi header, đồng thời tạo thư mục backup tương ứng (nếu không phải ReEdit)."""
+def create_history_file(total_ids, custom_filename=None, is_reedit=False, grade=None):
+    """Tạo file history mới trong history/Lớp x (nếu có grade) và tạo thư mục backup tương ứng (nếu không phải ReEdit)."""
     global current_history_file, current_backup_dir, current_batch_start_time, current_failed_items, id_stt_map, history_finalized
-    current_batch_start_time = time.time()
-    current_failed_items = []
-    id_stt_map = {}
-    history_finalized = False
-    
-    if custom_filename and custom_filename.strip():
-        filename = custom_filename.strip()
-        if not filename.endswith('.txt'):
-            filename += '.txt'
-        filename = os.path.basename(filename)
-    else:
-        now = time.strftime('%d-%m-%Y_%Hh%Mm%Ss')
-        filename = f"{now}.txt"
-        
-    filepath = os.path.join(HISTORY_DIR, filename)
-    current_history_file = filepath
-    
-    if not is_reedit:
-        # Tạo thư mục backup tương ứng: history/<filename_without_ext>_backups
-        base_name = os.path.splitext(filename)[0]
-        current_backup_dir = os.path.join(HISTORY_DIR, f"{base_name}_backups")
-        os.makedirs(current_backup_dir, exist_ok=True)
-        log(f"Đã khởi tạo thư mục backup ảnh: {current_backup_dir}", "INFO")
-    else:
-        current_backup_dir = None
-        log("Chế độ ReEdit: Không tạo thư mục backup mới.", "INFO")
-    
-    with open(filepath, 'w', encoding='utf-8') as f:
-        f.write("=" * 30 + "\n")
-        f.write(f"PHIẾU TỰ ĐỘNG - {time.strftime('%d/%m/%Y %H:%M:%S')}\n")
-        f.write(f"Phiếu gồm {total_ids} ID\n")
-        f.write("=" * 30 + "\n\n")
-    
-    log(f"Đã tạo file history: {filepath}", "INFO")
-    return filepath
+    with _history_lock:
+        current_batch_start_time = time.time()
+        current_failed_items = []
+        id_stt_map = {}
+        history_finalized = False
+
+        if custom_filename and custom_filename.strip():
+            filename = custom_filename.strip()
+            if not filename.endswith('.txt'):
+                filename += '.txt'
+            filename = os.path.basename(filename)
+        else:
+            now = time.strftime('%d-%m-%Y_%Hh%Mm%Ss')
+            filename = f"{now}.txt"
+
+        grade_folder = normalize_grade_folder(grade)
+        if grade_folder:
+            target_dir = os.path.join(HISTORY_DIR, grade_folder)
+            os.makedirs(os.path.join(target_dir, "Done"), exist_ok=True)
+        else:
+            target_dir = HISTORY_DIR
+            os.makedirs(target_dir, exist_ok=True)
+
+        filepath = os.path.join(target_dir, filename)
+        current_history_file = filepath
+
+        if not is_reedit:
+            base_name = os.path.splitext(filename)[0]
+            current_backup_dir = os.path.join(target_dir, f"{base_name}_backups")
+            os.makedirs(current_backup_dir, exist_ok=True)
+            log(f"Đã khởi tạo thư mục backup ảnh: {current_backup_dir}", "INFO")
+        else:
+            current_backup_dir = None
+            log("Chế độ ReEdit: Không tạo thư mục backup mới.", "INFO")
+
+        with open(filepath, 'w', encoding='utf-8') as f:
+            f.write("=" * 30 + "\n")
+            f.write(f"PHIẾU TỰ ĐỘNG - {time.strftime('%d/%m/%Y %H:%M:%S')}\n")
+            if grade_folder:
+                f.write(f"Khối lớp: {grade_folder}\n")
+            f.write(f"Phiếu gồm {total_ids} ID\n")
+            f.write("=" * 30 + "\n\n")
+
+        log(f"Đã tạo file history: {filepath}", "INFO")
+        return filepath
+
+def _resolve_backup_folder(backup_folder):
+    if not backup_folder or not backup_folder.strip():
+        return None
+    name = backup_folder.strip()
+    names = [name] if name.endswith('_backups') else [name, f"{name}_backups"]
+    search_roots = [HISTORY_DIR]
+    for g in GRADE_NUMBERS:
+        search_roots.append(os.path.join(HISTORY_DIR, f"Lớp {g}"))
+        search_roots.append(os.path.join(HISTORY_DIR, f"Lớp {g}", "Done"))
+    search_roots.append(os.path.join(HISTORY_DIR, "Done"))
+    search_roots.append(os.path.join(HISTORY_DIR, "Chua_phan_loai"))
+    for root in search_roots:
+        for nm in names:
+            p = os.path.join(root, nm)
+            if os.path.isdir(p):
+                return p
+    return None
+
+def _score_history_match(filepath, file_size=None, preview=""):
+    score = 0
+    try:
+        if preview:
+            with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+                head = f.read(max(400, len(preview) + 50)).replace('\r', '')
+            norm_prev = preview.replace('\r', '')
+            if head.startswith(norm_prev[:200]):
+                score += 100
+            elif norm_prev[:120] and norm_prev[:120] in head:
+                score += 60
+        if file_size is not None:
+            actual_size = os.path.getsize(filepath)
+            if actual_size == int(file_size):
+                score += 40
+            elif abs(actual_size - int(file_size)) <= 512:
+                score += 15
+    except Exception:
+        pass
+    return score
+
+def move_history_file_to_done(filename, file_size=None, preview="", grade_hint=None):
+    with _history_lock:
+        ensure_grade_history_dirs(HISTORY_DIR)
+        clean_name = os.path.basename(str(filename or "").strip())
+        if not clean_name:
+            return {"status": "error", "message": "Thiếu tên file history."}
+        if not clean_name.lower().endswith('.txt'):
+            clean_name += '.txt'
+
+        hint_folder = normalize_grade_folder(grade_hint)
+        active_dirs = []
+        if hint_folder:
+            active_dirs.append(os.path.join(HISTORY_DIR, hint_folder))
+        for g in GRADE_NUMBERS:
+            d = os.path.join(HISTORY_DIR, f"Lớp {g}")
+            if d not in active_dirs:
+                active_dirs.append(d)
+        active_dirs.append(HISTORY_DIR)
+        active_dirs.append(os.path.join(HISTORY_DIR, "Chua_phan_loai"))
+
+        matches = []
+        for d in active_dirs:
+            cand = os.path.join(d, clean_name)
+            if os.path.isfile(cand):
+                matches.append(cand)
+
+        if not matches:
+            done_dirs = [os.path.join(HISTORY_DIR, f"Lớp {g}", "Done") for g in GRADE_NUMBERS]
+            done_dirs.append(os.path.join(HISTORY_DIR, "Done"))
+            for dd in done_dirs:
+                cand = os.path.join(dd, clean_name)
+                if os.path.isfile(cand):
+                    rel_dir = os.path.relpath(dd, HISTORY_DIR).replace('\\', '/')
+                    return {
+                        "status": "already_done",
+                        "message": f"File '{clean_name}' đã nằm sẵn trong {rel_dir}.",
+                        "dest_dir": rel_dir,
+                        "new_filename": clean_name
+                    }
+            return {
+                "status": "error",
+                "message": f"Không tìm thấy '{clean_name}' trong các thư mục history/Lớp 6..12 của Auto_Edit_Tool."
+            }
+
+        if len(matches) == 1:
+            src_file = matches[0]
+        else:
+            matches.sort(key=lambda p: _score_history_match(p, file_size, preview), reverse=True)
+            src_file = matches[0]
+
+        src_dir = os.path.dirname(src_file)
+        if os.path.abspath(src_dir) == os.path.abspath(HISTORY_DIR) and hint_folder:
+            done_dir = os.path.join(HISTORY_DIR, hint_folder, "Done")
+        else:
+            done_dir = os.path.join(src_dir, "Done")
+        os.makedirs(done_dir, exist_ok=True)
+
+        stem, ext = os.path.splitext(clean_name)
+        src_backup = os.path.join(src_dir, f"{stem}_backups")
+        has_backup = os.path.isdir(src_backup)
+
+        candidate_stem = stem
+        suffix = 1
+        while os.path.exists(os.path.join(done_dir, f"{candidate_stem}{ext}")) or (
+            has_backup and os.path.exists(os.path.join(done_dir, f"{candidate_stem}_backups"))
+        ):
+            candidate_stem = f"{stem}{suffix}"
+            suffix += 1
+
+        new_filename = f"{candidate_stem}{ext}"
+        dst_file = os.path.join(done_dir, new_filename)
+        shutil.move(src_file, dst_file)
+
+        moved_backup = False
+        backup_dest_rel = ""
+        if has_backup:
+            dst_backup = os.path.join(done_dir, f"{candidate_stem}_backups")
+            shutil.move(src_backup, dst_backup)
+            moved_backup = True
+            backup_dest_rel = os.path.relpath(dst_backup, HISTORY_DIR).replace('\\', '/')
+
+        rel_src = os.path.relpath(src_file, HISTORY_DIR).replace('\\', '/')
+        rel_dst = os.path.relpath(dst_file, HISTORY_DIR).replace('\\', '/')
+        rel_done_dir = os.path.relpath(done_dir, HISTORY_DIR).replace('\\', '/')
+        log(f"📦 Đã chuyển history sang Done: {rel_src} -> {rel_dst}" + (" (+ backup)" if moved_backup else ""), "OK")
+        return {
+            "status": "success",
+            "source": rel_src,
+            "dest": rel_dst,
+            "dest_dir": rel_done_dir,
+            "new_filename": new_filename,
+            "renamed": candidate_stem != stem,
+            "moved_backup": moved_backup,
+            "backup_dest": backup_dest_rel
+        }
 
 def find_and_load_backup_image(backup_folder, question_id):
     """
-    Tìm file ảnh trong thư mục history/<backup_folder>/ chứa question_id duy nhất.
+    Tìm file ảnh trong thư mục history/<backup_folder>/ (hỗ trợ cả history/Lớp x/ và Done/) chứa question_id duy nhất.
     Đọc ảnh và nạp trực tiếp vào Windows Clipboard (CF_DIB).
     Trả về True nếu nạp thành công, False nếu không tìm thấy.
     """
     if not backup_folder or not question_id:
         return False
     try:
-        folder_path = os.path.join(HISTORY_DIR, backup_folder.strip())
-        if not os.path.exists(folder_path):
-            if not backup_folder.endswith('_backups'):
-                folder_path = os.path.join(HISTORY_DIR, f"{backup_folder.strip()}_backups")
-        
-        if not os.path.exists(folder_path):
-            log(f"Thư mục backup nguồn không tồn tại: {folder_path}", "WARN")
+        folder_path = _resolve_backup_folder(backup_folder)
+        if not folder_path:
+            log(f"Thư mục backup nguồn không tồn tại: {backup_folder}", "WARN")
             return False
             
         matched_file = None
@@ -975,6 +1147,228 @@ def fallback_cancel_routine():
         log("Đã chuyển về tab LMS sẵn sàng cho câu tiếp theo!", "OK")
     except Exception as e:
         log(f"Lỗi khi chuyển về tab LMS: {e}", "ERROR")
+
+# ==========================================
+# BỘ BIÊN DỊCH TIKZ / LATEX SANG ẢNH PNG
+# ==========================================
+_tikz_cache = {}
+_tikz_cache_lock = threading.Lock()
+MAX_TIKZ_CACHE = 200
+
+def _strip_latex_fences(raw_code):
+    if not raw_code:
+        return ''
+    text = raw_code.replace('\r\n', '\n').replace('\r', '\n').strip()
+    m = re.match(r'^```(?:latex|tex|tikz)?\s*\n([\s\S]*?)\n?```\s*$', text, re.IGNORECASE)
+    if m:
+        text = m.group(1).strip()
+    return text
+
+def prepare_tikz_document(raw_code):
+    code = _strip_latex_fences(raw_code)
+    if not code:
+        raise ValueError("Mã LaTeX/TikZ trống.")
+
+    if re.search(r'\\documentclass\b', code):
+        is_xe = bool(re.search(r'\\usepackage(?:\[[^\]]*\])?\{fontspec\}|\\(?:setmainfont|setsansfont|setmonofont|usepackage(?:\[[^\]]*\])?\{xeCJK\})\b', code))
+        compiler = 'xelatex' if is_xe else 'pdflatex'
+        is_standalone = bool(re.search(r'\\documentclass(?:\[[^\]]*\])?\{standalone\}', code))
+        if not is_standalone and '\\pagestyle' not in code and '\\begin{document}' in code:
+            code = code.replace('\\begin{document}', '\\pagestyle{empty}\n\\begin{document}', 1)
+        if re.search(r'\\usepackage(?:\[[^\]]*\])?\{babel\}', code) and 'tikz' in code and 'usetikzlibrary{babel}' not in code:
+            if '\\begin{document}' in code:
+                code = code.replace('\\begin{document}', '\\usetikzlibrary{babel}\n\\begin{document}', 1)
+        return code, compiler
+
+    user_preamble_lines = []
+    body = code
+    doc_match = re.search(r'([\s\S]*?)\\begin\{document\}([\s\S]*?)\\end\{document\}', code)
+    if doc_match:
+        preamble_part = doc_match.group(1)
+        body = doc_match.group(2).strip()
+        user_preamble_lines = [ln.strip() for ln in preamble_part.split('\n') if ln.strip()]
+    else:
+        lines = code.split('\n')
+        body_start = 0
+        preamble_cmd_re = re.compile(r'^\s*(?:\\usepackage|\\usetikzlibrary|\\pgfplotsset|\\tikzset|\\definecolor|\\tkzSetUp|\\pgfdeclarelayer|\\pgfsetlayers|%|$)')
+        for idx, ln in enumerate(lines):
+            if preamble_cmd_re.match(ln):
+                if ln.strip() and not ln.strip().startswith('%'):
+                    user_preamble_lines.append(ln.strip())
+                body_start = idx + 1
+            else:
+                break
+        if user_preamble_lines and body_start < len(lines):
+            body = '\n'.join(lines[body_start:]).strip()
+
+    base_pkgs = {'inputenc', 'fontenc', 'tikz', 'pgfplots', 'tkz-tab', 'tkz-euclide', 'amsmath', 'amssymb', 'amsfonts', 'xcolor'}
+    filtered_preamble = []
+    has_babel = False
+    for ln in user_preamble_lines:
+        pkg_m = re.match(r'^\\usepackage(?:\[[^\]]*\])?\{([^}]+)\}', ln)
+        if pkg_m:
+            pkgs = [p.strip() for p in pkg_m.group(1).split(',') if p.strip()]
+            remaining = [p for p in pkgs if p not in base_pkgs]
+            if 'babel' in pkgs:
+                has_babel = True
+            if not remaining:
+                continue
+            if len(remaining) != len(pkgs):
+                opt_m = re.match(r'^\\usepackage(\[[^\]]*\])?', ln)
+                opt = opt_m.group(1) if opt_m and opt_m.group(1) else ''
+                ln = f"\\usepackage{opt}{{{','.join(remaining)}}}"
+        filtered_preamble.append(ln)
+
+    if has_babel:
+        filtered_preamble.append('\\usetikzlibrary{babel}')
+
+    body_no_comments = re.sub(r'(?<!\\)%.*', '', body)
+    outside_tikz = re.sub(r'\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}', '', body_no_comments).strip()
+    has_tikzpicture = bool(re.search(r'\\begin\{tikzpicture\}', body))
+    doc_opts = 'tikz,border=6pt' if (has_tikzpicture and not outside_tikz) else 'border=6pt'
+
+    extra_preamble = ('\n'.join(filtered_preamble) + '\n') if filtered_preamble else ''
+    full_tex = (
+        f"\\documentclass[{doc_opts}]{{standalone}}\n"
+        "\\usepackage[utf8]{inputenc}\n"
+        "\\usepackage[T5]{fontenc}\n"
+        "\\usepackage{amsmath,amssymb,amsfonts}\n"
+        "\\usepackage{tikz,pgfplots,tkz-tab,tkz-euclide}\n"
+        "\\pgfplotsset{compat=1.18}\n"
+        "\\usetikzlibrary{arrows,arrows.meta,calc,angles,quotes,intersections,patterns,patterns.meta,positioning,decorations.markings,decorations.pathreplacing,shapes,shapes.geometric,3d}\n"
+        f"{extra_preamble}"
+        "\\begin{document}\n"
+        f"{body}\n"
+        "\\end{document}\n"
+    )
+    return full_tex, 'pdflatex'
+
+def pdf_bytes_to_png_data_url(pdf_bytes, dpi=220, padding=10):
+    doc = fitz.open(stream=pdf_bytes, filetype='pdf')
+    try:
+        cropped_pages = []
+        for page in doc:
+            pix = page.get_pixmap(dpi=dpi, alpha=False)
+            im = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            bg = Image.new("RGB", im.size, (255, 255, 255))
+            diff = ImageChops.difference(im, bg)
+            bbox = diff.getbbox()
+            if bbox:
+                cropped_pages.append(im.crop(bbox))
+
+        if not cropped_pages:
+            return None
+
+        if len(cropped_pages) == 1:
+            fg = cropped_pages[0]
+            out_w = fg.width + padding * 2
+            out_h = fg.height + padding * 2
+            canvas = Image.new("RGB", (out_w, out_h), (255, 255, 255))
+            canvas.paste(fg, (padding, padding))
+        else:
+            gap = 14
+            max_w = max(p.width for p in cropped_pages)
+            total_h = sum(p.height for p in cropped_pages) + gap * (len(cropped_pages) - 1)
+            out_w = max_w + padding * 2
+            out_h = total_h + padding * 2
+            canvas = Image.new("RGB", (out_w, out_h), (255, 255, 255))
+            y = padding
+            for p in cropped_pages:
+                x = padding + (max_w - p.width) // 2
+                canvas.paste(p, (x, y))
+                y += p.height + gap
+
+        buf = io.BytesIO()
+        canvas.save(buf, format='PNG', optimize=True)
+        b64 = base64.b64encode(buf.getvalue()).decode('ascii')
+        return f"data:image/png;base64,{b64}", canvas.width, canvas.height
+    finally:
+        doc.close()
+
+def _extract_latex_error(log_text):
+    if not log_text:
+        return "Lỗi biên dịch LaTeX không xác định."
+    lines = log_text.splitlines()
+    err_lines = []
+    for i, ln in enumerate(lines):
+        if ln.startswith('! '):
+            err_lines.append(ln)
+            for j in range(i + 1, min(i + 4, len(lines))):
+                if lines[j].strip():
+                    err_lines.append(lines[j])
+            if len(err_lines) >= 6:
+                break
+    if err_lines:
+        return '\n'.join(err_lines)
+    tail = '\n'.join(lines[-10:]).strip()
+    return tail or "Biên dịch LaTeX thất bại."
+
+def compile_tikz_to_png_base64(raw_code, dpi=220):
+    clean_code = _strip_latex_fences(raw_code)
+    if not clean_code:
+        return {"status": "error", "message": "Mã LaTeX/TikZ trống."}
+
+    cache_key = hashlib.sha256(f"{dpi}:{clean_code}".encode('utf-8')).hexdigest()
+    with _tikz_cache_lock:
+        if cache_key in _tikz_cache:
+            return dict(_tikz_cache[cache_key])
+
+    full_tex, compiler = prepare_tikz_document(clean_code)
+    last_error = None
+
+    try:
+        r = requests.post(
+            'https://latex.ytotech.com/builds/sync',
+            json={'compiler': compiler, 'resources': [{'main': True, 'content': full_tex}]},
+            timeout=25
+        )
+        if r.status_code in (200, 201) and r.content.startswith(b'%PDF'):
+            rendered = pdf_bytes_to_png_data_url(r.content, dpi=dpi)
+            if rendered:
+                data_url, w, h = rendered
+                res = {"status": "success", "image": data_url, "width": w, "height": h, "engine": "ytotech"}
+                with _tikz_cache_lock:
+                    if len(_tikz_cache) >= MAX_TIKZ_CACHE:
+                        _tikz_cache.pop(next(iter(_tikz_cache)))
+                    _tikz_cache[cache_key] = dict(res)
+                return res
+            else:
+                last_error = "PDF trả về từ ytotech bị trắng (có thể lỗi cú pháp LaTeX)."
+        else:
+            last_error = f"ytotech HTTP {r.status_code}: {r.text[:300]}"
+    except Exception as e:
+        last_error = f"Lỗi kết nối ytotech: {e}"
+
+    try:
+        r2 = requests.post(
+            'https://texlive.net/cgi-bin/latexcgi',
+            files={
+                'filecontents[]': ('document.tex', full_tex),
+                'filename[]': (None, 'document.tex'),
+                'engine': (None, compiler),
+                'return': (None, 'pdf')
+            },
+            timeout=30
+        )
+        ct = (r2.headers.get('content-type') or '').lower()
+        if r2.status_code == 200 and ('pdf' in ct or r2.content.startswith(b'%PDF')):
+            rendered = pdf_bytes_to_png_data_url(r2.content, dpi=dpi)
+            if rendered:
+                data_url, w, h = rendered
+                res = {"status": "success", "image": data_url, "width": w, "height": h, "engine": "texlive.net"}
+                with _tikz_cache_lock:
+                    if len(_tikz_cache) >= MAX_TIKZ_CACHE:
+                        _tikz_cache.pop(next(iter(_tikz_cache)))
+                    _tikz_cache[cache_key] = dict(res)
+                return res
+            last_error = "PDF trả về từ texlive.net bị rỗng."
+        else:
+            last_error = _extract_latex_error(r2.text)
+    except Exception as e:
+        if not last_error:
+            last_error = f"Lỗi kết nối texlive.net: {e}"
+
+    return {"status": "error", "message": last_error or "Không thể biên dịch mã LaTeX/TikZ."}
 
 class CaptureHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
@@ -1762,6 +2156,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     wait_time = 7.0
                 else:
                     wait_time = 14.0
+                if parsed_data.get('tikz_image'):
+                    wait_time = max(wait_time + 2.0, 10.0)
                 log(f"Chờ {wait_time}s để Tampermonkey điền và lưu dữ liệu...", "STATUS")
                 time.sleep(wait_time)
                 
@@ -1803,6 +2199,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 else: # TRAC_NGHIEM hoặc DUNG_SAI
                     wait_time = 14.0
                     
+                if parsed_data.get('tikz_image'):
+                    wait_time = max(wait_time + 2.0, 10.0)
                 log(f"Chờ {wait_time} giây để Tampermonkey hoàn tất điền dữ liệu...", "STATUS")
                 time.sleep(wait_time)
                 
@@ -1816,6 +2214,23 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 fallback_cancel_routine()
                 self.wfile.write(json.dumps({"status": "error", "message": str(e)}).encode('utf-8'))
                 
+        elif path == '/render_tikz':
+            self.send_response(200)
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Content-type', 'application/json')
+            self.end_headers()
+            try:
+                content_length = int(self.headers.get('Content-Length', 0))
+                post_data = self.rfile.read(content_length)
+                data = json.loads(post_data.decode('utf-8'))
+                latex_code = data.get('latex', '')
+                dpi = int(data.get('dpi', 220))
+                dpi = max(100, min(dpi, 400))
+                result = compile_tikz_to_png_base64(latex_code, dpi=dpi)
+                self.wfile.write(json.dumps(result, ensure_ascii=False).encode('utf-8'))
+            except Exception as e:
+                self.wfile.write(json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False).encode('utf-8'))
+
         elif path == '/quick_edit':
             content_length = int(self.headers.get('Content-Length', 0))
             post_data = self.rfile.read(content_length)
@@ -1871,6 +2286,24 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 }).encode('utf-8'))
             except Exception as e:
                 self.wfile.write(json.dumps({"status": "error", "message": str(e)}).encode('utf-8'))
+        elif path == '/history/move_done':
+            self.send_response(200)
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Content-type', 'application/json')
+            self.end_headers()
+            try:
+                content_length = int(self.headers.get('Content-Length', 0))
+                post_data = self.rfile.read(content_length)
+                data = json.loads(post_data.decode('utf-8')) if post_data else {}
+                res = move_history_file_to_done(
+                    filename=data.get('filename', ''),
+                    file_size=data.get('size'),
+                    preview=data.get('preview', ''),
+                    grade_hint=data.get('grade_hint', '')
+                )
+                self.wfile.write(json.dumps(res, ensure_ascii=False).encode('utf-8'))
+            except Exception as e:
+                self.wfile.write(json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False).encode('utf-8'))
         elif path == '/batch_start':
             # Endpoint: Bắt đầu phiên batch mới, tạo file history
             STOP_FLAG = False
@@ -1885,8 +2318,9 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 total_ids = data.get('total_ids', 0)
                 custom_filename = data.get('custom_filename')
                 is_reedit = data.get('is_reedit', False)
+                grade = data.get('grade', '')
                 
-                filepath = create_history_file(total_ids, custom_filename, is_reedit=is_reedit)
+                filepath = create_history_file(total_ids, custom_filename, is_reedit=is_reedit, grade=grade)
                 
                 # Gửi tin nhắn Discord: Bắt đầu phiên
                 discord_msg = (
@@ -1894,6 +2328,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     f"```\n"
                     f"Thoi gian : {time.strftime('%d/%m/%Y %H:%M:%S')}\n"
                     f"So luong  : {total_ids} ID\n"
+                    f"Khoi lop  : {grade or 'Tu chon'}\n"
                     f"```"
                 )
                 send_discord(discord_msg)
